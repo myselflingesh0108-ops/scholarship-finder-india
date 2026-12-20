@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}<div class="wrap" style="padding-top:30px"><h2>Your scholarship matches</h2>
+<div class="note">These are rule-based matches from the sample database. <b>Verify eligibility on the official portal</b> before applying.</div>
+{% if total == 0 %}<div class="card"><h3>No exact matching scholarships found</h3><p>Check your <a href="{{ url_for('profile') }}">profile</a> for mistakes, or visit <a href="https://scholarships.gov.in">scholarships.gov.in</a>.</p></div>{% else %}<p>{{ total }} matching scholarship{{ 's' if total>1 }} found for {{ p.state }} ({{ kind }}).</p>{% endif %}
+{% for grp,items in out.items() if items %}<h3 style="margin-top:26px">{{ 'Central Government' if grp=='Central' else p.state ~ ' ' ~ kind ~ ' Government' }}</h3>
+<div class="grid">{% for s,why in items %}<div class="card"><span class="tag">{{ s.category }}</span> {% if not s.verified %}<span class="tag w">Unverified details</span>{% endif %}
+<h3 style="margin-top:10px">{{ s.name }}</h3><p>{{ s.description }}</p>
+<ul class="why">{% for w in why %}<li>{{ w }}</li>{% endfor %}</ul>
+<a class="btn alt" href="{{ url_for('details', sid=s.id) }}">View Details</a> <a class="btn" href="{{ s.website }}" target="_blank" rel="noopener">Apply</a></div>{% endfor %}</div>{% endfor %}</div>{% endblock %}

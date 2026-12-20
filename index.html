@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<header class="hero"><div class="wrap"><div>
+  <h1>Find the Support That Moves Your Future Forward.</h1>
+  <p>Discover government scholarships and welfare schemes that match your education, background and eligibility.</p>
+  <div class="cta"><a class="btn" href="{{ url_for('profile') }}">Find My Scholarship</a><a class="btn alt" href="#explore">Explore Schemes</a></div>
+</div><div class="stack" aria-hidden="true">
+  <div class="fc">Central Schemes<span>Open across India</span></div><div class="fc">State Schemes<span>For your state</span></div><div class="fc">UT Schemes<span>For Union Territories</span></div>
+</div></div></header>
+<section id="explore"><div class="wrap"><h2>Popular Scholarship Schemes</h2><p class="lead">A few schemes in our database. Log in to see the ones that match you.</p></div>
+<div class="marq" style="margin-top:18px"><div class="track">
+{% for r in range(2) %}{% for s in pop %}<div class="c" {% if r %}aria-hidden="true"{% endif %}>{{ s.name }}<small>{{ s.category }} Government</small></div>{% endfor %}{% endfor %}
+</div></div></section>
+<section id="how"><div class="wrap"><h2>How It Works</h2><div class="grid">
+  <div class="card step"><b>1</b><div><h3>Create your profile</h3>Share ten simple details about yourself.</div></div>
+  <div class="card step"><b>2</b><div><h3>Discover matches</h3>We compare them with each scheme's rules.</div></div>
+  <div class="card step"><b>3</b><div><h3>Apply and track</h3>Go to the official portal and keep your records here.</div></div></div></div></section>
+<section><div class="wrap"><h2>Questions</h2>
+<details><summary>Does this site apply for me?</summary><p>No. It shows schemes that fit your profile and links to the official portal where you apply.</p></details>
+<details><summary>Is a match a guarantee?</summary><p>No. Eligibility is only confirmed by the official portal.</p></details></div></section>
+<section><div class="wrap"><div class="cta-band"><h2>Ready to see your matches?</h2><a class="btn" style="background:var(--gold);color:var(--d)!important" href="{{ url_for('register') }}">Create free account</a></div></div></section>
+{% endblock %}

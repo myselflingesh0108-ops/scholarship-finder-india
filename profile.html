@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block body %}<div class="panel wide"><h2>Your student profile</h2><p class="lead">Ten details are used to match schemes.</p>
+<form method="post"><input type="hidden" name="_csrf" value="{{ csrf }}">
+{% macro sel(n,opts,cur) %}<select name="{{n}}" required><option value="">Choose</option>{% for o in opts %}<option {{ 'selected' if cur==o }}>{{o}}</option>{% endfor %}</select>{% endmacro %}
+<div class="two"><div><label>Full name</label><input name="full_name" value="{{ p.full_name if p else user_name }}" required></div>
+<div><label>Age</label><input type="number" name="age" min="5" max="60" value="{{ p.age if p }}" required></div>
+<div><label>State / Union Territory</label><select name="state" required><option value="">Choose</option>
+<optgroup label="States (28)">{% for s in STATES %}<option {{ 'selected' if p and p.state==s }}>{{s}}</option>{% endfor %}</optgroup>
+<optgroup label="Union Territories (8)">{% for s in UTS %}<option {{ 'selected' if p and p.state==s }}>{{s}}</option>{% endfor %}</optgroup></select></div>
+<div><label>Medium of study</label>{{ sel('medium',['Tamil','English','Other'],p.medium if p) }}</div>
+<div><label>Community</label>{{ sel('community',['General','OBC','SC','ST','EWS','Other'],p.community if p) }}</div>
+<div><label>Disability status</label>{{ sel('disability',['Yes','No'],p.disability if p) }}</div>
+<div><label>Annual family income (₹)</label><input type="number" name="income" min="0" value="{{ p.income if p }}" required></div>
+<div><label>Gender</label>{{ sel('gender',['Male','Female','Other','Prefer not to say'],p.gender if p) }}</div>
+<div><label>Course</label><input name="course" list="courses" value="{{ p.course if p }}" required placeholder="e.g. B.Pharm">
+<datalist id="courses">{% for c in ['B.Pharm','B.Sc','B.Com','B.A.','B.Tech','B.E.','Diploma','MBBS','Nursing','Polytechnic','Other'] %}<option value="{{c}}">{% endfor %}</datalist></div>
+<div><label>Educational level</label>{{ sel('level',['School','Undergraduate','Postgraduate','Diploma','Other'],p.level if p) }}</div></div>
+<p style="margin-top:22px;display:flex;gap:12px;flex-wrap:wrap"><button class="btn alt" name="save">Save Profile</button><button class="btn" name="find">Find Scholarships</button></p></form></div>{% endblock %}

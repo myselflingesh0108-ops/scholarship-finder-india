@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}<div class="panel wide"><span class="tag">{{ s.category }}{% if s.state!='All' %} · {{ s.state }}{% endif %}</span>
+<h2 style="margin-top:10px">{{ s.name }}</h2><p><b>Department:</b> {{ s.department }}</p><p>{{ s.description }}</p>
+{% if not s.verified %}<div class="note">These details are sample data and not yet verified against the official source. Confirm on the official website.</div>{% endif %}
+<p><b>Age:</b> {{ (s.min_age ~ '–' ~ s.max_age) if s.max_age else 'No limit listed' }}<br><b>Income limit:</b> {{ '₹{:,}'.format(s.max_income) if s.max_income else 'None listed' }}<br>
+<b>Community:</b> {{ s.community.replace('|',', ') }}<br><b>Gender:</b> {{ s.gender }}<br><b>Course:</b> {{ s.course.replace('|',', ') }}<br><b>Level:</b> {{ s.level.replace('|',', ') }}<br>
+<b>Documents:</b> {{ s.docs }}<br><b>Deadline:</b> Check the official portal</p>
+<a class="btn" href="{{ s.website }}" target="_blank" rel="noopener">Official website</a></div>{% endblock %}
