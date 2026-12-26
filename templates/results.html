@@ -1,53 +1,85 @@
 
 {% extends "base.html" %}
 
-{% block content %}
-<section class="container" style="max-width:1100px;margin:40px auto;padding:20px;">
+{% block body %}
+<div class="wrap" style="padding-top:30px">
 
-    <div style="text-align:center;margin-bottom:35px;">
-        <h1>Scholarships For You 🎓</h1>
-        <p>Here are the scholarship schemes matching your profile.</p>
+    <h2>Your Scholarship Matches 🎓</h2>
+
+    <div class="note">
+        These are rule-based matches from the sample database.
+        <b>Please verify eligibility on the official portal before applying.</b>
     </div>
 
-    {% if schemes %}
-        <div class="scholarship-grid">
-            {% for scheme in schemes %}
-                <div class="scholarship-card" style="padding:24px;margin-bottom:20px;border-radius:16px;background:white;box-shadow:0 4px 18px rgba(0,0,0,0.08);">
-
-                    <h2>{{ scheme.name }}</h2>
-
-                    {% if scheme.category %}
-                        <p><strong>Category:</strong> {{ scheme.category }}</p>
-                    {% endif %}
-
-                    {% if scheme.description %}
-                        <p>{{ scheme.description }}</p>
-                    {% endif %}
-
-                    {% if scheme.max_income %}
-                        <p><strong>Maximum Family Income:</strong> ₹{{ scheme.max_income }}</p>
-                    {% endif %}
-
-                    {% if scheme.website %}
-                        <a href="{{ scheme.website }}" target="_blank" rel="noopener noreferrer">
-                            Visit Official Website →
-                        </a>
-                    {% endif %}
-
-                </div>
-            {% endfor %}
+    {% if total == 0 %}
+        <div class="card">
+            <h3>No Matching Scholarships Found</h3>
+            <p>Please check your profile details and try again.</p>
+            <a class="btn" href="{{ url_for('profile') }}">Update Profile</a>
         </div>
     {% else %}
-        <div style="text-align:center;padding:40px;">
-            <h2>No Matching Scholarships Found</h2>
-            <p>Try updating your profile details and check again.</p>
-            <a href="{{ url_for('profile') }}">Update Profile</a>
-        </div>
+        <p>
+            <b>{{ total }}</b> matching scholarships found for
+            {{ p.state }} ({{ kind }}).
+        </p>
     {% endif %}
 
-    <div style="text-align:center;margin-top:30px;">
+    {% for group, items in out.items() %}
+        {% if items %}
+
+            <h3 style="margin-top:26px">
+                {% if group == 'Central' %}
+                    Central Government Scholarships
+                {% else %}
+                    {{ p.state }} Scholarships
+                {% endif %}
+            </h3>
+
+            <div class="grid">
+
+                {% for s, why in items %}
+                    <div class="card">
+
+                        <span class="tag">{{ s.category }}</span>
+
+                        {% if not s.verified %}
+                            <span class="tag w">Sample / Unverified</span>
+                        {% endif %}
+
+                        <h3 style="margin-top:10px">
+                            {{ s.name }}
+                        </h3>
+
+                        <p>{{ s.description }}</p>
+
+                        <ul class="why">
+                            {% for reason in why %}
+                                <li>{{ reason }}</li>
+                            {% endfor %}
+                        </ul>
+
+                        <a class="btn alt"
+                           href="{{ url_for('details', sid=s.id) }}">
+                            View Details
+                        </a>
+
+                        <a class="btn"
+                           href="{{ s.website }}"
+                           target="_blank"
+                           rel="noopener noreferrer">
+                            Apply →
+                        </a>
+
+                    </div>
+                {% endfor %}
+
+            </div>
+        {% endif %}
+    {% endfor %}
+
+    <div style="margin-top:30px">
         <a href="{{ url_for('profile') }}">← Back to Profile</a>
     </div>
 
-</section>
+</div>
 {% endblock %}
