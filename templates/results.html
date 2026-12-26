@@ -1,0 +1,53 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<section class="container" style="max-width:1100px;margin:40px auto;padding:20px;">
+
+    <div style="text-align:center;margin-bottom:35px;">
+        <h1>Scholarships For You 🎓</h1>
+        <p>Here are the scholarship schemes matching your profile.</p>
+    </div>
+
+    {% if schemes %}
+        <div class="scholarship-grid">
+            {% for scheme in schemes %}
+                <div class="scholarship-card" style="padding:24px;margin-bottom:20px;border-radius:16px;background:white;box-shadow:0 4px 18px rgba(0,0,0,0.08);">
+
+                    <h2>{{ scheme.name }}</h2>
+
+                    {% if scheme.category %}
+                        <p><strong>Category:</strong> {{ scheme.category }}</p>
+                    {% endif %}
+
+                    {% if scheme.description %}
+                        <p>{{ scheme.description }}</p>
+                    {% endif %}
+
+                    {% if scheme.max_income %}
+                        <p><strong>Maximum Family Income:</strong> ₹{{ scheme.max_income }}</p>
+                    {% endif %}
+
+                    {% if scheme.website %}
+                        <a href="{{ scheme.website }}" target="_blank" rel="noopener noreferrer">
+                            Visit Official Website →
+                        </a>
+                    {% endif %}
+
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div style="text-align:center;padding:40px;">
+            <h2>No Matching Scholarships Found</h2>
+            <p>Try updating your profile details and check again.</p>
+            <a href="{{ url_for('profile') }}">Update Profile</a>
+        </div>
+    {% endif %}
+
+    <div style="text-align:center;margin-top:30px;">
+        <a href="{{ url_for('profile') }}">← Back to Profile</a>
+    </div>
+
+</section>
+{% endblock %}
