@@ -1,0 +1,23 @@
+SCHOLARSHIP FINDER INDIA - FRONTEND REPAIR
+
+What was broken:
+The templates referenced these Flask static URLs:
+  /static/css/style.css
+  /static/images/logo.svg
+  /static/js/main.js
+But the uploaded project stored those files in the repository root. Flask does not serve root-level files at its /static/ URLs, so the browser rendered unstyled HTML and showed a broken logo.
+
+What was fixed:
+- Added static/css/style.css, with a refreshed responsive lavender/purple visual design.
+- Added static/images/logo.svg so the logo and favicon load from the correct URL.
+- Added static/js/main.js so the mobile navigation and welcome splash behavior load.
+- Updated the landing page layout and cache-busted CSS/JS URLs.
+- Kept app.py, database schema, login/register, student profile, eligibility matching, scheme details, and CSV data unchanged.
+
+Deploy:
+1. Replace the files in the GitHub repository with the contents of this ZIP (keep the folder contents at repository root, not nested in another folder).
+2. Commit and push to the branch connected to Render.
+3. In Render, wait for the deployment to finish, then hard-refresh the site (Ctrl+F5) or open it in an incognito window.
+
+Important project note:
+The supplied app.py currently performs rule-based eligibility matching. It does not contain an implemented Decision Tree / Random Forest training or prediction pipeline, and it does not include an admin dashboard route. Those are separate feature additions, not part of this visual/static-file repair.

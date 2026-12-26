@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}<div class="panel"><h2>Create your account</h2>
+<form method="post"><input type="hidden" name="_csrf" value="{{ csrf }}">
+<label>Full name</label><input name="name" required><label>Email</label><input type="email" name="email" required>
+<label>Password (8+ characters)</label><input type="password" name="password" minlength="8" required>
+<label>Confirm password</label><input type="password" name="confirm" required>
+<p><button class="btn">Create account</button></p></form></div>{% endblock %}

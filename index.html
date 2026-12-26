@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block body %}
+<header class="hero"><div class="wrap"><div>
+  <div class="eyebrow">Scholarship discovery, made simpler</div>
+  <h1>Find the support that moves your <em>future</em> forward.</h1>
+  <p>Discover government scholarships and welfare schemes that match your education, background and eligibility — all in one place.</p>
+  <div class="cta"><a class="btn" href="{{ url_for('profile') }}">Find My Scholarship <span aria-hidden="true">→</span></a><a class="btn alt" href="#explore">Explore Schemes</a></div>
+  <div class="hero-note">For students across India · States and Union Territories</div>
+</div><div class="stack" aria-label="Scholarship categories">
+  <div class="fc">Central Schemes<span>Opportunities across India</span></div><div class="fc">State Schemes<span>Support for your state</span></div><div class="fc">UT Schemes<span>For Union Territories</span></div>
+</div></div></header>
+<section id="explore"><div class="wrap"><div class="section-head"><div class="section-kicker">Explore opportunities</div><h2>Popular Scholarship Schemes</h2><p class="lead">A glimpse of schemes in our database. Create your profile to discover options that may match your eligibility.</p></div></div>
+<div class="marq" aria-label="Popular scholarship schemes"><div class="track">
+{% for r in range(2) %}{% for s in pop %}<div class="c" {% if r %}aria-hidden="true"{% endif %}>{{ s.name }}<small>{{ s.category }} Government</small></div>{% endfor %}{% endfor %}
+</div></div></section>
+<section id="how"><div class="wrap"><div class="section-head"><div class="section-kicker">Simple steps</div><h2>How It Works</h2><p class="lead">A clear path from student details to relevant scholarship information.</p></div><div class="grid">
+  <div class="card step"><b>1</b><div><h3>Create your profile</h3><p>Share ten simple details about your education and background.</p></div></div>
+  <div class="card step"><b>2</b><div><h3>Discover matches</h3><p>Your details are compared with the eligibility rules listed for each scheme.</p></div></div>
+  <div class="card step"><b>3</b><div><h3>Explore and apply</h3><p>Review scheme details and continue to the official portal to apply.</p></div></div></div></div></section>
+<section><div class="wrap"><div class="section-head"><div class="section-kicker">Helpful information</div><h2>Questions, answered</h2></div>
+<details><summary>Does this site apply for me?</summary><p>No. It helps identify schemes that may fit your profile and links to the official portal where you can apply.</p></details>
+<details><summary>Is a match a guarantee?</summary><p>No. A match is only an initial guide. Final eligibility is confirmed by the relevant scholarship authority.</p></details>
+<details><summary>Are all scheme details verified?</summary><p>Some entries are sample project data. Always check the official department or scholarship portal for current rules and deadlines.</p></details></div></section>
+<section><div class="wrap"><div class="cta-band"><h2>Your next opportunity could be one profile away.</h2><p>Create your student profile and explore scholarships that may suit you.</p><a class="btn" href="{{ url_for('register') }}">Create Free Account <span aria-hidden="true">→</span></a></div></div></section>
+{% endblock %}

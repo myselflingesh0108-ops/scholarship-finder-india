@@ -1,0 +1,6 @@
+id,name,category,state,department,description,min_age,max_age,max_income,community,gender,medium,disability,course,level,docs,website,verified,active
+1,National Scholarship Demo,Central,Any,Government of India,Demo scholarship for eligible students,16,30,250000,Any,Any,Any,Any,Any,Undergraduate,Income certificate|Community certificate,https://scholarships.gov.in,0,1
+2,Tamil Nadu Student Aid Demo,State,Tamil Nadu,Tamil Nadu Government,Demo financial assistance for Tamil Nadu students,17,30,200000,Any,Any,Any,Any,Any,Undergraduate,Income certificate|Aadhaar,https://ssp.tn.gov.in,0,1
+3,Post Matric Scholarship Demo,Central,Any,Government of India,Demo post matric scholarship,16,35,250000,SC|ST,Any,Any,Any,Any,Any,Community certificate|Income certificate,https://scholarships.gov.in,0,1
+4,Women Education Support Demo,Central,Any,Government of India,Demo education support for female students,16,30,300000,Any,Female,Any,Any,Any,Any,Income certificate,https://scholarships.gov.in,0,1
+5,Disability Education Support Demo,Central,Any,Government of India,Demo scholarship for students with disabilities,16,35,300000,Any,Any,Any,Yes,Any,Any,Disability certificate|Income certificate,https://scholarships.gov.in,0,1
