@@ -1,165 +1,558 @@
-"""Scholarship Finder India - Stage 1 (auth, profile, rule-based eligibility, details)."""
-import os, csv, sqlite3, secrets, re
+
+"""Scholarship Finder India - Flask application."""
+
+import os
+import csv
+import sqlite3
+import secrets
+import re
+
 from functools import wraps
-from flask import Flask, render_template, request, redirect, url_for, session, flash, g, abort
+from flask import (
+    Flask, render_template, request, redirect,
+    url_for, session, flash, g, abort
+)
 from werkzeug.security import generate_password_hash, check_password_hash
+
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__)
-app.config.update(SECRET_KEY=os.environ.get("SECRET_KEY", secrets.token_hex(16)),
-                  SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-                  MAX_CONTENT_LENGTH=2 * 1024 * 1024)
-DB = os.path.join(BASE, "scholarship.db")
 
-STATES = ["Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh","Goa","Gujarat","Haryana","Himachal Pradesh","Jharkhand","Karnataka","Kerala","Madhya Pradesh","Maharashtra","Manipur","Meghalaya","Mizoram","Nagaland","Odisha","Punjab","Rajasthan","Sikkim","Tamil Nadu","Telangana","Tripura","Uttar Pradesh","Uttarakhand","West Bengal"]
-UTS = ["Andaman and Nicobar Islands","Chandigarh","Dadra and Nagar Haveli and Daman and Diu","Delhi","Jammu and Kashmir","Ladakh","Lakshadweep","Puducherry"]
+app.config.update(
+    SECRET_KEY=os.environ.get("SECRET_KEY", secrets.token_hex(32)),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024
+)
+
+DB = os.path.join(BASE, "scholarship.db")
+CSV_FILE = os.path.join(BASE, "data", "sample_schemes.csv")
+
+
+STATES = [
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
+    "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
+    "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+    "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland",
+    "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
+    "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
+    "West Bengal"
+]
+
+UTS = [
+    "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu",
+    "Delhi", "Jammu and Kashmir", "Ladakh",
+    "Lakshadweep", "Puducherry"
+]
+
+
+# ---------------- DATABASE ----------------
 
 def db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB); g.db.row_factory = sqlite3.Row
+        g.db = sqlite3.connect(DB)
+        g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys=ON")
     return g.db
 
+
 @app.teardown_appcontext
-def close_db(_):
-    d = g.pop("db", None)
-    if d: d.close()
+def close_db(error=None):
+    connection = g.pop("db", None)
+    if connection:
+        connection.close()
+
+
+def number(value, default=None):
+    try:
+        if value is None or str(value).strip() == "":
+            return default
+        return int(float(str(value).replace(",", "").strip()))
+    except (ValueError, TypeError):
+        return default
+
 
 def init_db():
-    c = sqlite3.connect(DB)
-    c.executescript("""
-    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'student');
-    CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      full_name TEXT, age INTEGER, state TEXT, medium TEXT, community TEXT, disability TEXT,
-      income INTEGER, gender TEXT, course TEXT, level TEXT);
-    CREATE TABLE IF NOT EXISTS schemes(id INTEGER PRIMARY KEY, name TEXT UNIQUE, category TEXT, state TEXT,
-      department TEXT, description TEXT, min_age INTEGER, max_age INTEGER, max_income INTEGER, community TEXT,
-      gender TEXT, medium TEXT, disability TEXT, course TEXT, level TEXT, docs TEXT, website TEXT,
-      verified INTEGER DEFAULT 0, active INTEGER DEFAULT 1);""")
-    if not c.execute("SELECT 1 FROM schemes").fetchone():
-        with open(os.path.join(BASE, "data", "sample_schemes.csv"), encoding="utf-8") as f:
-            for r in csv.DictReader(f):
-                cols = list(r.keys())
-                c.execute(f"INSERT INTO schemes({','.join(cols)}) VALUES({','.join('?'*len(cols))})", list(r.values()))
-    c.commit(); c.close()
+    connection = sqlite3.connect(DB)
 
-# ---- CSRF ----
+    connection.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'student'
+        );
+
+        CREATE TABLE IF NOT EXISTS profiles (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            full_name TEXT,
+            age INTEGER,
+            state TEXT,
+            medium TEXT,
+            community TEXT,
+            disability TEXT,
+            income INTEGER,
+            gender TEXT,
+            course TEXT,
+            level TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS schemes (
+            id INTEGER PRIMARY KEY,
+            name TEXT UNIQUE,
+            category TEXT,
+            state TEXT,
+            department TEXT,
+            description TEXT,
+            min_age INTEGER,
+            max_age INTEGER,
+            max_income INTEGER,
+            community TEXT,
+            gender TEXT,
+            medium TEXT,
+            disability TEXT,
+            course TEXT,
+            level TEXT,
+            docs TEXT,
+            website TEXT,
+            verified INTEGER DEFAULT 0,
+            active INTEGER DEFAULT 1
+        );
+    """)
+
+    count = connection.execute(
+        "SELECT COUNT(*) FROM schemes"
+    ).fetchone()[0]
+
+    if count == 0:
+        if not os.path.exists(CSV_FILE):
+            connection.close()
+            raise FileNotFoundError(
+                f"Scholarship CSV file missing: {CSV_FILE}"
+            )
+
+        with open(CSV_FILE, "r", encoding="utf-8-sig", newline="") as file:
+            reader = csv.DictReader(file)
+
+            if not reader.fieldnames:
+                connection.close()
+                raise ValueError("Scholarship CSV has no column headers.")
+
+            required = {
+                "name", "category", "state", "department",
+                "description", "min_age", "max_age", "max_income",
+                "community", "gender", "medium", "disability",
+                "course", "level", "docs", "website"
+            }
+
+            missing = required - set(reader.fieldnames)
+            if missing:
+                connection.close()
+                raise ValueError(
+                    "CSV missing columns: " + ", ".join(sorted(missing))
+                )
+
+            inserted = 0
+
+            for row in reader:
+                if not row.get("name", "").strip():
+                    continue
+
+                values = {
+                    key: (row.get(key) or "").strip()
+                    for key in reader.fieldnames
+                }
+
+                try:
+                    connection.execute("""
+                        INSERT OR IGNORE INTO schemes (
+                            name, category, state, department,
+                            description, min_age, max_age, max_income,
+                            community, gender, medium, disability,
+                            course, level, docs, website,
+                            verified, active
+                        ) VALUES (
+                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                            ?, ?, ?, ?, ?, ?
+                        )
+                    """, (
+                        values["name"],
+                        values["category"] or "State",
+                        values["state"] or "Any",
+                        values["department"],
+                        values["description"],
+                        number(values["min_age"]),
+                        number(values["max_age"]),
+                        number(values["max_income"], 0),
+                        values["community"] or "Any",
+                        values["gender"] or "Any",
+                        values["medium"] or "Any",
+                        values["disability"] or "Any",
+                        values["course"] or "Any",
+                        values["level"] or "Any",
+                        values["docs"],
+                        values["website"],
+                        number(values.get("verified"), 0),
+                        number(values.get("active"), 1)
+                    ))
+                    inserted += 1
+
+                except sqlite3.Error:
+                    app.logger.exception(
+                        "Could not import scheme: %s", values["name"]
+                    )
+
+            app.logger.info("Imported %s scholarship rows.", inserted)
+
+    connection.commit()
+    connection.close()
+
+
+# ---------------- SECURITY ----------------
+
 @app.before_request
 def csrf_protect():
     if request.method == "POST":
-        if not secrets.compare_digest(request.form.get("_csrf", ""), session.get("_csrf", "x")):
-            abort(400, "Invalid form token. Please reload the page and try again.")
+        token = request.form.get("_csrf", "")
+        expected = session.get("_csrf", "")
+
+        if not token or not expected or not secrets.compare_digest(
+            token, expected
+        ):
+            abort(400, "Invalid form token. Please reload the page.")
+
+
 @app.context_processor
 def inject():
-    session.setdefault("_csrf", secrets.token_hex(16))
-    return dict(csrf=session["_csrf"], user_name=session.get("name"), STATES=STATES, UTS=UTS)
+    session.setdefault("_csrf", secrets.token_hex(32))
+    return {
+        "csrf": session["_csrf"],
+        "user_name": session.get("name"),
+        "STATES": STATES,
+        "UTS": UTS
+    }
 
-def login_required(f):
-    @wraps(f)
-    def w(*a, **k):
+
+def login_required(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
         if "uid" not in session:
-            flash("Please log in to continue."); return redirect(url_for("login"))
-        return f(*a, **k)
-    return w
+            flash("Please log in to continue.")
+            return redirect(url_for("login"))
+        return function(*args, **kwargs)
+    return wrapper
 
-# ---- Rule-based eligibility (real logic, separate from ML) ----
+
+# ---------------- ELIGIBILITY ----------------
+
 def ok(rule, value):
-    opts = [x.strip() for x in str(rule).split("|")]
-    return "Any" in opts or value.lower() in [o.lower() for o in opts]
+    options = [
+        item.strip().lower()
+        for item in str(rule or "Any").split("|")
+    ]
 
-def check(s, p):
-    """Return (matched, reasons). Reasons explain every criterion."""
-    why, good = [], True
+    actual = str(value or "").strip().lower()
+
+    return "any" in options or actual in options
+
+
+def check(scheme, profile):
+    reasons = []
+    matched = True
+
     def step(passed, yes, no):
-        nonlocal good
-        why.append(("✓ " if passed else "✗ ") + (yes if passed else no)); good = good and passed
-    if s["category"] != "Central":
-        step(s["state"] == p["state"], f"Open to {p['state']} residents", f"Only for {s['state']}")
-    if s["max_income"]: step(p["income"] <= s["max_income"], f"Income within ₹{s['max_income']:,}", f"Income above ₹{s['max_income']:,}")
-    if s["min_age"] or s["max_age"]:
-        step((not s["min_age"] or p["age"] >= s["min_age"]) and (not s["max_age"] or p["age"] <= s["max_age"]), "Age within range", "Age outside range")
-    for key, label in [("community","Community"),("gender","Gender"),("medium","Medium"),("disability","Disability status"),("level","Education level")]:
-        pv = {"community":p["community"],"gender":p["gender"],"medium":p["medium"],"disability":p["disability"],"level":p["level"]}[key]
-        if s[key] != "Any": step(ok(s[key], pv), f"{label} matches", f"{label} must be {s[key].replace('|',' / ')}")
-    if s["course"] != "Any": step(ok(s["course"], p["course"]), "Course matches", f"Course must be {s['course'].replace('|',' / ')}")
-    return good, why
+        nonlocal matched
+        reasons.append(("✓ " if passed else "✗ ") + (
+            yes if passed else no
+        ))
+        matched = matched and passed
 
-def profile_of(uid):
-    return db().execute("SELECT * FROM profiles WHERE user_id=?", (uid,)).fetchone()
+    category = str(scheme["category"] or "").strip()
 
-# ---- Routes ----
+    if category.lower() != "central":
+        step(
+            str(scheme["state"] or "").strip().lower()
+            in ("any", str(profile["state"] or "").strip().lower()),
+            f"Open to {profile['state']} residents",
+            f"Only for {scheme['state']}"
+        )
+
+    age = number(profile["age"])
+    income = number(profile["income"])
+    minimum_age = number(scheme["min_age"])
+    maximum_age = number(scheme["max_age"])
+    maximum_income = number(scheme["max_income"])
+
+    if minimum_age is not None or maximum_age is not None:
+        passed = (
+            age is not None
+            and (minimum_age is None or age >= minimum_age)
+            and (maximum_age is None or age <= maximum_age)
+        )
+        step(passed, "Age within range", "Age outside range")
+
+    if maximum_income is not None and maximum_income > 0:
+        passed = income is not None and income <= maximum_income
+        step(
+            passed,
+            f"Income within ₹{maximum_income:,}",
+            f"Income above ₹{maximum_income:,}"
+        )
+
+    fields = [
+        ("community", "Community"),
+        ("gender", "Gender"),
+        ("medium", "Medium"),
+        ("disability", "Disability status"),
+        ("course", "Course"),
+        ("level", "Education level")
+    ]
+
+    for key, label in fields:
+        rule = scheme[key] or "Any"
+        value = profile[key] or ""
+
+        if str(rule).strip().lower() != "any":
+            step(
+                ok(rule, value),
+                f"{label} matches",
+                f"{label} must be {str(rule).replace('|', ' / ')}"
+            )
+
+    return matched, reasons
+
+
+def profile_of(user_id):
+    return db().execute(
+        "SELECT * FROM profiles WHERE user_id=?",
+        (user_id,)
+    ).fetchone()
+
+
+# ---------------- ROUTES ----------------
+
 @app.route("/")
 def index():
-    pop = db().execute("SELECT name,category FROM schemes WHERE active=1").fetchall()
-    return render_template("index.html", pop=pop)
+    schemes = db().execute("""
+        SELECT name, category
+        FROM schemes
+        WHERE active=1
+        ORDER BY name
+    """).fetchall()
+
+    return render_template("index.html", pop=schemes)
+
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
-        n, e = request.form["name"].strip(), request.form["email"].strip().lower()
-        pw, cf = request.form["password"], request.form["confirm"]
-        err = None
-        if len(n) < 2: err = "Enter your full name."
-        elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", e): err = "Enter a valid email address."
-        elif len(pw) < 8: err = "Password needs at least 8 characters."
-        elif pw != cf: err = "Passwords do not match."
-        elif db().execute("SELECT 1 FROM users WHERE email=?", (e,)).fetchone(): err = "This email is already registered. Try logging in."
-        if err: flash(err)
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm", "")
+
+        error = None
+
+        if len(name) < 2:
+            error = "Enter your full name."
+        elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            error = "Enter a valid email address."
+        elif len(password) < 8:
+            error = "Password needs at least 8 characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        elif db().execute(
+            "SELECT 1 FROM users WHERE email=?", (email,)
+        ).fetchone():
+            error = "Email already registered. Please log in."
+
+        if error:
+            flash(error)
         else:
-            db().execute("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)", (n, e, generate_password_hash(pw))); db().commit()
-            flash("Account created. Please log in."); return redirect(url_for("login"))
+            try:
+                db().execute("""
+                    INSERT INTO users(name, email, password_hash)
+                    VALUES (?, ?, ?)
+                """, (
+                    name, email, generate_password_hash(password)
+                ))
+                db().commit()
+                flash("Account created. Please log in.")
+                return redirect(url_for("login"))
+            except sqlite3.IntegrityError:
+                flash("This email is already registered.")
+
     return render_template("register.html")
+
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        u = db().execute("SELECT * FROM users WHERE email=?", (request.form["email"].strip().lower(),)).fetchone()
-        if u and check_password_hash(u["password_hash"], request.form["password"]):
-            session.clear(); session.update(uid=u["id"], name=u["name"], role=u["role"])
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+
+        user = db().execute(
+            "SELECT * FROM users WHERE email=?",
+            (email,)
+        ).fetchone()
+
+        if user and check_password_hash(
+            user["password_hash"], password
+        ):
+            session.clear()
+            session.update(
+                uid=user["id"],
+                name=user["name"],
+                role=user["role"]
+            )
             return redirect(url_for("profile"))
+
         flash("Email or password is incorrect.")
+
     return render_template("login.html")
+
 
 @app.route("/logout")
 def logout():
-    session.clear(); return redirect(url_for("index"))
+    session.clear()
+    return redirect(url_for("index"))
+
 
 @app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
-    p = profile_of(session["uid"])
+    profile_data = profile_of(session["uid"])
+
     if request.method == "POST":
-        f = request.form
-        try: age, inc = int(f["age"]), int(f["income"])
-        except ValueError: age = inc = -1
-        if not (5 <= age <= 60): flash("Enter an age between 5 and 60.")
-        elif inc < 0: flash("Enter annual family income as a number in rupees.")
-        elif f["state"] not in STATES + UTS: flash("Choose your State or Union Territory.")
+        form = request.form
+
+        age = number(form.get("age"), -1)
+        income = number(form.get("income"), -1)
+
+        if not 5 <= age <= 60:
+            flash("Enter an age between 5 and 60.")
+
+        elif income < 0:
+            flash("Enter annual family income in rupees.")
+
+        elif form.get("state") not in STATES + UTS:
+            flash("Choose your State or Union Territory.")
+
         else:
-            vals = (session["uid"], f["full_name"].strip(), age, f["state"], f["medium"], f["community"], f["disability"], inc, f["gender"], f["course"].strip(), f["level"])
-            db().execute("INSERT OR REPLACE INTO profiles VALUES(?,?,?,?,?,?,?,?,?,?,?)", vals); db().commit()
-            return redirect(url_for("results") if "find" in f else url_for("profile"))
-    return render_template("profile.html", p=p)
+            values = (
+                session["uid"],
+                form.get("full_name", "").strip(),
+                age,
+                form.get("state"),
+                form.get("medium", ""),
+                form.get("community", ""),
+                form.get("disability", ""),
+                income,
+                form.get("gender", ""),
+                form.get("course", "").strip(),
+                form.get("level", "")
+            )
+
+            db().execute("""
+                INSERT OR REPLACE INTO profiles
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, values)
+            db().commit()
+
+            if "find" in form:
+                return redirect(url_for("results"))
+
+            return redirect(url_for("profile"))
+
+    return render_template("profile.html", p=profile_data)
+
 
 @app.route("/results")
 @login_required
 def results():
-    p = profile_of(session["uid"])
-    if not p:
-        flash("Complete your profile to see matching scholarships."); return redirect(url_for("profile"))
-    kind = "UT" if p["state"] in UTS else "State"
-    rows = db().execute("SELECT * FROM schemes WHERE active=1").fetchall()
-    out = {"State/UT": [], "Central": []}
-    for s in rows:
-        good, why = check(s, p)
-        if good: out["Central" if s["category"] == "Central" else "State/UT"].append((s, why))
-    return render_template("results.html", p=p, out=out, kind=kind, total=sum(len(v) for v in out.values()))
+    profile_data = profile_of(session["uid"])
+
+    if not profile_data:
+        flash("Complete your profile to see matching scholarships.")
+        return redirect(url_for("profile"))
+
+    rows = db().execute("""
+        SELECT * FROM schemes
+        WHERE active=1
+        ORDER BY name
+    """).fetchall()
+
+    output = {
+        "State/UT": [],
+        "Central": []
+    }
+
+    for scheme in rows:
+        try:
+            matched, reasons = check(scheme, profile_data)
+
+            if matched:
+                key = (
+                    "Central"
+                    if str(scheme["category"]).strip().lower() == "central"
+                    else "State/UT"
+                )
+                output[key].append((scheme, reasons))
+
+        except Exception:
+            app.logger.exception(
+                "Eligibility check failed for scheme ID %s",
+                scheme["id"]
+            )
+
+    kind = (
+        "UT"
+        if profile_data["state"] in UTS
+        else "State"
+    )
+
+    total = sum(len(items) for items in output.values())
+
+    return render_template(
+        "results.html",
+        p=profile_data,
+        out=output,
+        kind=kind,
+        total=total
+    )
+
 
 @app.route("/scheme/<int:sid>")
 def details(sid):
-    s = db().execute("SELECT * FROM schemes WHERE id=?", (sid,)).fetchone() or abort(404)
-    return render_template("details.html", s=s)
+    scheme = db().execute(
+        "SELECT * FROM schemes WHERE id=?",
+        (sid,)
+    ).fetchone()
 
-with app.app_context(): init_db()
-if __name__ == "__main__": app.run(debug=True)
+    if not scheme:
+        abort(404)
+
+    return render_template("details.html", s=scheme)
+
+
+# ---------------- ERROR HANDLERS ----------------
+
+@app.errorhandler(500)
+def internal_error(error):
+    app.logger.exception("Internal server error: %s", error)
+    return (
+        "Something went wrong. Please try again later.",
+        500
+    )
+
+
+# ---------------- STARTUP ----------------
+
+with app.app_context():
+    init_db()
+
+
+if __name__ == "__main__":
+    app.run(debug=False)
