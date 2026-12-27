@@ -1,16 +1,19 @@
-"""Scholarship Finder India - Flask application."""
+"""Scholarship Finder India - Flask application using Supabase PostgreSQL."""
 
 import os
 import csv
-import sqlite3
-import secrets
 import re
+import secrets
 from datetime import timedelta
 from functools import wraps
 
+import psycopg
+from psycopg.rows import dict_row
+from psycopg import IntegrityError
+
 from flask import (
     Flask, render_template, request, redirect,
-    url_for, session, flash, g, abort
+    url_for, session, flash, abort, g
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -22,8 +25,6 @@ from werkzeug.security import generate_password_hash, check_password_hash
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__)
 
-# Set SECRET_KEY in Render -> Environment. A stable local fallback is used
-# only for local development; never rely on it for a deployed website.
 secret_key = os.environ.get("SECRET_KEY")
 if not secret_key:
     if os.environ.get("RENDER") == "true":
@@ -41,9 +42,15 @@ app.config.update(
     MAX_CONTENT_LENGTH=2 * 1024 * 1024,
 )
 
-# For Render Persistent Disk, set DATABASE_PATH=/var/data/scholarship.db
-# The fallback path is suitable for local development only.
-DB = os.environ.get("DATABASE_PATH", os.path.join(BASE, "scholarship.db"))
+# Supabase PostgreSQL connection string. Use the Supabase Session Pooler
+# connection string in Render if the direct connection is not reachable.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL is missing. Add your Supabase PostgreSQL connection string "
+        "in Render -> Environment."
+    )
+
 CSV_FILE = os.environ.get(
     "SCHOLARSHIP_CSV",
     os.path.join(BASE, "data", "sample_schemes.csv")
@@ -73,18 +80,20 @@ UTS = [
 
 
 # ---------------------------------------------------------------------
-# DATABASE
+# DATABASE CONNECTION
 # ---------------------------------------------------------------------
 
 def db():
+    """Return one PostgreSQL connection for the current Flask request."""
     if "db" not in g:
-        # Ensure the parent folder exists (for example /var/data on Render).
-        db_folder = os.path.dirname(os.path.abspath(DB))
-        os.makedirs(db_folder, exist_ok=True)
-        g.db = sqlite3.connect(DB, timeout=30)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys=ON")
-        g.db.execute("PRAGMA busy_timeout=30000")
+        g.db = psycopg.connect(
+            DATABASE_URL,
+            row_factory=dict_row,
+            connect_timeout=15,
+            sslmode="require",
+            # Disable server-side prepared statements for pooler compatibility.
+            prepare_threshold=None,
+        )
     return g.db
 
 
@@ -92,6 +101,8 @@ def db():
 def close_db(error=None):
     connection = g.pop("db", None)
     if connection is not None:
+        if error is not None:
+            connection.rollback()
         connection.close()
 
 
@@ -105,106 +116,114 @@ def number(value, default=None):
 
 
 def init_db():
-    db_folder = os.path.dirname(os.path.abspath(DB))
-    os.makedirs(db_folder, exist_ok=True)
-    connection = sqlite3.connect(DB, timeout=30)
-    connection.execute("PRAGMA foreign_keys=ON")
+    """Create tables and import CSV schemes once when the service starts."""
+    connection = psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row,
+        connect_timeout=15,
+        sslmode="require",
+        prepare_threshold=None,
+    )
 
     try:
-        connection.executescript("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                email TEXT NOT NULL UNIQUE,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'student'
-            );
-
-            CREATE TABLE IF NOT EXISTS profiles (
-                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-                full_name TEXT,
-                age INTEGER,
-                state TEXT,
-                medium TEXT,
-                community TEXT,
-                disability TEXT,
-                income INTEGER,
-                gender TEXT,
-                course TEXT,
-                level TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS schemes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT UNIQUE,
-                category TEXT,
-                state TEXT,
-                department TEXT,
-                description TEXT,
-                min_age INTEGER,
-                max_age INTEGER,
-                max_income INTEGER,
-                community TEXT,
-                gender TEXT,
-                medium TEXT,
-                disability TEXT,
-                course TEXT,
-                level TEXT,
-                docs TEXT,
-                website TEXT,
-                verified INTEGER DEFAULT 0,
-                active INTEGER DEFAULT 1
-            );
-        """)
-
-        count = connection.execute(
-            "SELECT COUNT(*) FROM schemes"
-        ).fetchone()[0]
-
-        if count == 0:
-            if not os.path.exists(CSV_FILE):
-                app.logger.warning(
-                    "Scholarship CSV not found at %s. User accounts can still work; "
-                    "scholarship schemes will remain empty until the CSV is added.",
-                    CSV_FILE
+        with connection.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'student'
                 )
-            else:
-                with open(CSV_FILE, "r", encoding="utf-8-sig", newline="") as file:
-                    reader = csv.DictReader(file)
-                    if not reader.fieldnames:
-                        raise ValueError("Scholarship CSV has no column headers.")
+            """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS profiles (
+                    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    full_name TEXT,
+                    age INTEGER,
+                    state TEXT,
+                    medium TEXT,
+                    community TEXT,
+                    disability TEXT,
+                    income BIGINT,
+                    gender TEXT,
+                    course TEXT,
+                    level TEXT
+                )
+            """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS schemes (
+                    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    name TEXT UNIQUE,
+                    category TEXT,
+                    state TEXT,
+                    department TEXT,
+                    description TEXT,
+                    min_age INTEGER,
+                    max_age INTEGER,
+                    max_income BIGINT,
+                    community TEXT,
+                    gender TEXT,
+                    medium TEXT,
+                    disability TEXT,
+                    course TEXT,
+                    level TEXT,
+                    docs TEXT,
+                    website TEXT,
+                    verified SMALLINT DEFAULT 0,
+                    active SMALLINT DEFAULT 1
+                )
+            """)
 
-                    required = {
-                        "name", "category", "state", "department",
-                        "description", "min_age", "max_age", "max_income",
-                        "community", "gender", "medium", "disability",
-                        "course", "level", "docs", "website"
-                    }
-                    missing = required - set(reader.fieldnames)
-                    if missing:
-                        raise ValueError(
-                            "CSV missing columns: " + ", ".join(sorted(missing))
-                        )
+            cur.execute("SELECT COUNT(*) AS count FROM schemes")
+            scheme_count = cur.fetchone()["count"]
 
-                    inserted = 0
-                    for row in reader:
-                        if not (row.get("name") or "").strip():
-                            continue
-                        values = {
-                            key: (row.get(key) or "").strip()
-                            for key in reader.fieldnames
+            if scheme_count == 0:
+                if not os.path.exists(CSV_FILE):
+                    app.logger.warning(
+                        "Scholarship CSV not found at %s. User accounts will work, "
+                        "but scheme results will remain empty until the CSV is added.",
+                        CSV_FILE,
+                    )
+                else:
+                    with open(CSV_FILE, "r", encoding="utf-8-sig", newline="") as file:
+                        reader = csv.DictReader(file)
+                        if not reader.fieldnames:
+                            raise ValueError("Scholarship CSV has no column headers.")
+
+                        required = {
+                            "name", "category", "state", "department",
+                            "description", "min_age", "max_age", "max_income",
+                            "community", "gender", "medium", "disability",
+                            "course", "level", "docs", "website"
                         }
-                        try:
-                            connection.execute("""
-                                INSERT OR IGNORE INTO schemes (
+                        missing = required - set(reader.fieldnames)
+                        if missing:
+                            raise ValueError(
+                                "CSV missing columns: " + ", ".join(sorted(missing))
+                            )
+
+                        inserted = 0
+                        for row in reader:
+                            if not (row.get("name") or "").strip():
+                                continue
+
+                            values = {
+                                key: (row.get(key) or "").strip()
+                                for key in reader.fieldnames
+                            }
+
+                            cur.execute("""
+                                INSERT INTO schemes (
                                     name, category, state, department,
                                     description, min_age, max_age, max_income,
                                     community, gender, medium, disability,
                                     course, level, docs, website, verified, active
                                 ) VALUES (
-                                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                                    ?, ?, ?, ?, ?, ?
+                                    %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                    %s, %s, %s, %s, %s, %s, %s, %s, %s
                                 )
+                                ON CONFLICT (name) DO NOTHING
                             """, (
                                 values["name"],
                                 values["category"] or "State",
@@ -223,16 +242,16 @@ def init_db():
                                 values["docs"],
                                 values["website"],
                                 number(values.get("verified"), 0),
-                                number(values.get("active"), 1)
+                                number(values.get("active"), 1),
                             ))
-                            inserted += 1
-                        except sqlite3.Error:
-                            app.logger.exception(
-                                "Could not import scheme: %s", values["name"]
-                            )
-                    app.logger.info("Imported %s scholarship rows.", inserted)
+                            inserted += cur.rowcount
+
+                        app.logger.info("Imported %s scholarship rows.", inserted)
 
         connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -347,7 +366,7 @@ def check(scheme, profile):
 
 def profile_of(user_id):
     return db().execute(
-        "SELECT * FROM profiles WHERE user_id=?", (user_id,)
+        "SELECT * FROM profiles WHERE user_id = %s", (user_id,)
     ).fetchone()
 
 
@@ -360,7 +379,7 @@ def index():
     schemes = db().execute("""
         SELECT name, category
         FROM schemes
-        WHERE active=1
+        WHERE active = 1
         ORDER BY name
     """).fetchall()
     return render_template("index.html", pop=schemes)
@@ -384,7 +403,7 @@ def register():
         elif password != confirm:
             error = "Passwords do not match."
         elif db().execute(
-            "SELECT 1 FROM users WHERE email=?", (email,)
+            "SELECT 1 FROM users WHERE email = %s", (email,)
         ).fetchone():
             error = "Email already registered. Please log in."
 
@@ -394,12 +413,12 @@ def register():
             try:
                 db().execute("""
                     INSERT INTO users(name, email, password_hash)
-                    VALUES (?, ?, ?)
+                    VALUES (%s, %s, %s)
                 """, (name, email, generate_password_hash(password)))
                 db().commit()
                 flash("Account created successfully. Please log in.", "success")
                 return redirect(url_for("login"))
-            except sqlite3.IntegrityError:
+            except IntegrityError:
                 db().rollback()
                 flash("This email is already registered. Please log in.", "danger")
 
@@ -412,7 +431,7 @@ def login():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         user = db().execute(
-            "SELECT * FROM users WHERE email=?", (email,)
+            "SELECT * FROM users WHERE email = %s", (email,)
         ).fetchone()
 
         if user and check_password_hash(user["password_hash"], password):
@@ -421,7 +440,6 @@ def login():
             session["uid"] = user["id"]
             session["name"] = user["name"]
             session["role"] = user["role"]
-            # A fresh CSRF token is created for the new authenticated session.
             session["_csrf"] = secrets.token_hex(32)
             return redirect(url_for("profile"))
 
@@ -440,8 +458,6 @@ def logout():
 @app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
-    profile_data = profile_of(session["uid"])
-
     if request.method == "POST":
         form = request.form
         age = number(form.get("age"), -1)
@@ -473,18 +489,20 @@ def profile():
                 INSERT INTO profiles (
                     user_id, full_name, age, state, medium, community,
                     disability, income, gender, course, level
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(user_id) DO UPDATE SET
-                    full_name=excluded.full_name,
-                    age=excluded.age,
-                    state=excluded.state,
-                    medium=excluded.medium,
-                    community=excluded.community,
-                    disability=excluded.disability,
-                    income=excluded.income,
-                    gender=excluded.gender,
-                    course=excluded.course,
-                    level=excluded.level
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                )
+                ON CONFLICT (user_id) DO UPDATE SET
+                    full_name = EXCLUDED.full_name,
+                    age = EXCLUDED.age,
+                    state = EXCLUDED.state,
+                    medium = EXCLUDED.medium,
+                    community = EXCLUDED.community,
+                    disability = EXCLUDED.disability,
+                    income = EXCLUDED.income,
+                    gender = EXCLUDED.gender,
+                    course = EXCLUDED.course,
+                    level = EXCLUDED.level
             """, values)
             db().commit()
             flash("Your profile has been saved.", "success")
@@ -493,7 +511,6 @@ def profile():
                 return redirect(url_for("results"))
             return redirect(url_for("profile"))
 
-    # Refresh saved profile after a successful save / page load.
     profile_data = profile_of(session["uid"])
     return render_template("profile.html", p=profile_data)
 
@@ -508,7 +525,7 @@ def results():
 
     rows = db().execute("""
         SELECT * FROM schemes
-        WHERE active=1
+        WHERE active = 1
         ORDER BY name
     """).fetchall()
 
@@ -538,7 +555,7 @@ def results():
 @app.route("/scheme/<int:sid>")
 def details(sid):
     scheme = db().execute(
-        "SELECT * FROM schemes WHERE id=? AND active=1", (sid,)
+        "SELECT * FROM schemes WHERE id = %s AND active = 1", (sid,)
     ).fetchone()
     if not scheme:
         abort(404)
